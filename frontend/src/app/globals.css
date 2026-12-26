@@ -118,6 +118,8 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
 .cg-primary-button { background: #0865f5; color: #fff; box-shadow: 0 4px 18px #075be533; }
 .cg-primary-button:hover { background: #247bff; }
 .cg-primary-button:disabled { cursor: wait; opacity: .65; }
+.cg-input { width: 100%; min-height: 42px; border: 1px solid #d6deea; border-radius: 3px; background: #fff; padding: 9px 11px; color: #17243a; outline: none; }
+.cg-input:focus { border-color: #0865f5; box-shadow: 0 0 0 3px #0865f51a; }
 .cg-quiet-button { border-color: #293b4d; background: #0b1219; color: #c1cede; }
 .cg-quiet-button:hover { border-color: #4a6a89; background: #111c26; }
 .cg-close-button { width: 38px; padding: 0; background: transparent; color: #aebdcd; font-size: 24px; }

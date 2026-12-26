@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Barlow_Condensed, DM_Mono, DM_Sans, Geist, Geist_Mono } from 'next/font/google';
 import { AppShell } from '@/components/app-shell';
+import { ConvexAuthNextjsServerProvider } from '@/lib/convexAuth';
 import './globals.css';
 
 const geistSans = Geist({
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} ${dmMono.variable} ${dmSans.variable} h-full antialiased`}>
-      <body className="min-h-full"><AppShell>{children}</AppShell></body>
+      <body className="min-h-full"><Suspense><ConvexAuthNextjsServerProvider><AppShell>{children}</AppShell></ConvexAuthNextjsServerProvider></Suspense></body>
     </html>
   );
 }

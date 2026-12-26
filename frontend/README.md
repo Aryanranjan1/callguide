@@ -1,5 +1,7 @@
 # CallGuide Frontend
 
+> **Migration status (2026-12-26):** The frontend uses Convex Auth username/password and Convex. See the repository-level [migration plan](../docs/migration-plan.md) and [username/password setup](../docs/username-password-auth.md). The REST descriptions below are retained as documentation of the legacy rollback API and may not describe the active frontend code. Live auth, production import, and Vercel cutover are not verified.
+
 This directory contains the CallGuide browser application. It provides the call history workspace, an eight-stage active-call workflow, and a read-only call review. It collects user input and presents call data; the backend owns validation, persistence, health checks, analytics aggregation, and AI-provider requests.
 
 The frontend is a Next.js App Router application. It calls the backend over HTTP using the JSON envelope `{ "data": ..., "error": ... }`. It does not connect directly to PostgreSQL or OpenRouter.

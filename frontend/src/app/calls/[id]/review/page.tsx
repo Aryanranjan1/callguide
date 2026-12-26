@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { generateSummary, loadCall } from '@/lib/api';
+import { useCallGuide } from '@/lib/use-callguide';
 import { STAGES } from '@/lib/stages';
+import { isAiGeneratedSummary } from '@/lib/summary-status';
 import type { CallDetail, StageQuestion } from '@/lib/types';
 
 const outcomeLabels: Record<string, string> = {
@@ -82,6 +83,7 @@ export default function ReviewPage() {
 }
 
 function ReviewPageContent() {
+  const callGuide = useCallGuide();
   const params = useParams<{ id: string }>();
   const callId = params.id;
   const [call, setCall] = useState<CallDetail | null>(null);
@@ -92,18 +94,18 @@ function ReviewPageContent() {
 
   useEffect(() => {
     let active = true;
-    loadCall(callId).then((result) => { if (active) setCall(result); })
+    callGuide.loadCall(callId).then((result) => { if (active) setCall(result); })
       .catch((loadError: unknown) => { if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load call.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [callId]);
+  }, [callId, callGuide]);
 
   async function generateCallSummary() {
     if (!call || call.status !== 'completed') return;
     setSummaryLoading(true);
     setSummaryError(null);
     try {
-      const summary = await generateSummary(call.id);
+      const summary = await callGuide.generateSummary(call.id);
       setCall((current) => current ? { ...current, summary: { ...summary, created_at: summary.created_at ?? new Date().toISOString() } } : current);
     } catch (summaryError) {
       setSummaryError(summaryError instanceof Error ? summaryError.message : 'Unable to generate summary.');
@@ -111,8 +113,9 @@ function ReviewPageContent() {
   }
 
   if (loading) return <main role="status" className="p-8 text-slate-700">Loading call review…</main>;
-  if (error && !call) return <main role="alert" className="p-8 text-red-700">{error}<div><button className="cg-quiet-button mt-4" type="button" onClick={() => { setError(null); setLoading(true); void loadCall(callId).then(setCall).catch((retryError: unknown) => setError(retryError instanceof Error ? retryError.message : 'Unable to load call.')).finally(() => setLoading(false)); }}>Try again</button></div></main>;
+  if (error && !call) return <main role="alert" className="p-8 text-red-700">{error}<div><button className="cg-quiet-button mt-4" type="button" onClick={() => { setError(null); setLoading(true); void callGuide.loadCall(callId).then(setCall).catch((retryError: unknown) => setError(retryError instanceof Error ? retryError.message : 'Unable to load call.')).finally(() => setLoading(false)); }}>Try again</button></div></main>;
   if (!call) return <main className="p-8 text-slate-700">Call not found.</main>;
+  const summaryIsAiGenerated = isAiGeneratedSummary(call.summary);
 
   const missingStages = STAGES.filter((stage) => !hasRecordedStage(call.stageResults.find((result) => result.stage_number === stage.number)));
   const completedStages = STAGES.filter((stage) => call.stageResults.find((result) => result.stage_number === stage.number)?.stage_status === 'completed').length;
@@ -144,7 +147,7 @@ function ReviewPageContent() {
       </section>
 
       {error ? <div className="cg-alert" role="alert">{error}</div> : null}
-      <section className="cg-panel cg-summary-panel"><div className="cg-panel-header"><div><h2>Call summary</h2>{call.summary ? <span className="cg-tag">{call.summary.model_name === 'local-deterministic-summary' ? 'FALLBACK SUMMARY' : 'AI-GENERATED SUMMARY'}</span> : <span className="cg-tag">NOT GENERATED</span>}</div>{call.status === 'completed' ? <button type="button" className="cg-quiet-button" onClick={() => void generateCallSummary()} disabled={summaryLoading || Boolean(call.summary && call.summary.model_name !== 'local-deterministic-summary')}>{summaryLoading ? 'Generating summary…' : summaryError ? 'Retry summary' : call.summary?.model_name === 'local-deterministic-summary' ? 'Generate AI summary' : call.summary ? 'AI summary saved' : 'Generate AI summary'}</button> : null}</div>{summaryLoading ? <p className="cg-summary-progress" role="status"><i aria-hidden="true" />Generating summary… Waiting for the saved call record and AI response.</p> : null}{summaryError ? <div className="cg-alert" role="alert">AI summary generation failed: {summaryError} {call.summary ? 'The existing summary is still available.' : 'No summary has been saved yet.'}</div> : null}<div className="cg-summary-text">{call.summary ? <><p className="cg-muted">Generated {new Date(call.summary.created_at).toLocaleString()} · Based on saved call data. The original notes are the source of truth. {call.summary.model_name === 'local-deterministic-summary' ? 'This is a deterministic local fallback; request AI generation when ready.' : 'AI claims are unverified; check each claim against the recorded evidence.'}</p><SafeMarkdown text={call.summary.summary_text} /></> : <p className="cg-muted">{call.status === 'completed' ? 'No summary has been generated yet. Generate one from the saved call details.' : 'A summary is available after the call is completed.'}</p>}</div></section>
+      <section className="cg-panel cg-summary-panel"><div className="cg-panel-header"><div><h2>Call summary</h2>{call.summary ? <span className="cg-tag">{summaryIsAiGenerated ? 'AI-GENERATED SUMMARY' : 'SUMMARY NEEDS AI GENERATION'}</span> : <span className="cg-tag">NOT GENERATED</span>}</div>{call.status === 'completed' ? <button type="button" className="cg-quiet-button" onClick={() => void generateCallSummary()} disabled={summaryLoading || summaryIsAiGenerated}>{summaryLoading ? 'Generating summary…' : summaryError ? 'Retry summary' : summaryIsAiGenerated ? 'AI summary saved' : call.summary ? 'Generate AI summary' : 'Generate AI summary'}</button> : null}</div>{summaryLoading ? <p className="cg-summary-progress" role="status"><i aria-hidden="true" />Generating summary… Waiting for the saved call record and AI response.</p> : null}{summaryError ? <div className="cg-alert" role="alert">AI summary generation failed: {summaryError} {call.summary ? 'The existing summary is still available.' : 'No summary has been saved yet.'}</div> : null}<div className="cg-summary-text">{call.summary ? <><p className="cg-muted">Generated {new Date(call.summary.created_at).toLocaleString()} · Based on saved call data. The original notes are the source of truth. {summaryIsAiGenerated ? 'AI claims are unverified; check each claim against the recorded evidence.' : 'This saved summary has no confirmed AI provider metadata. Regenerate it to get an AI summary.'}</p><SafeMarkdown text={call.summary.summary_text} /></> : <p className="cg-muted">{call.status === 'completed' ? 'No summary has been generated yet. Generate one from the saved call details.' : 'A summary is available after the call is completed.'}</p>}</div></section>
 
       <section className="cg-panel cg-timeline-panel"><div className="cg-panel-header"><div><h2>Conversation timeline</h2><span className="cg-muted">8 stages / chronological record</span></div></div><div className="cg-review-timeline">
         {STAGES.map((stage) => {

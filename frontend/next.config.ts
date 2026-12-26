@@ -4,7 +4,10 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  experimental: { useTypeScriptCli: false },
+  experimental: {
+    useTypeScriptCli: false,
+    instantInsights: { validationLevel: 'manual-warning' },
+  },
   turbopack: {
     rules: {
       "*.css": {

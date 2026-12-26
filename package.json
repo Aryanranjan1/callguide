@@ -1,4 +1,15 @@
 {
+  "name": "callguide",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "lint": "npm --prefix frontend run lint",
+    "convex:dev": "npm --prefix frontend run convex:dev",
+    "convex:deploy": "npm --prefix frontend run convex:deploy",
+    "convex:migrate": "npm --prefix frontend run convex:migrate"
+  },
   "dependencies": {
     "drizzle-orm": "^0.45.4"
   },

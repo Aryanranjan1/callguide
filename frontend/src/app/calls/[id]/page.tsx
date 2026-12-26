@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { GuardedLink, useNavigationGuard } from '@/components/app-shell';
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { closeCall, generateQuestions, generateSummary, loadCall, saveStage } from '@/lib/api';
+import { useCallGuide } from '@/lib/use-callguide';
 import { STAGES } from '@/lib/stages';
+import { isAiGeneratedSummary } from '@/lib/summary-status';
 import type { CallDetail, CallOutcome, QuestionGenerationResult, StageQuestion } from '@/lib/types';
 
 type StructuredStageData = Record<string, unknown> & {
@@ -113,6 +114,7 @@ export default function CallWorkspacePage() {
 }
 
 function CallWorkspaceContent() {
+  const callGuide = useCallGuide();
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const callId = params?.id;
@@ -144,7 +146,7 @@ function CallWorkspaceContent() {
   useEffect(() => {
     let active = true;
     if (!callId) return () => { active = false; };
-    loadCall(callId).then((result) => {
+    callGuide.loadCall(callId).then((result) => {
       if (!active) return;
       setCall(result);
       setDrafts(toDraft(result));
@@ -157,7 +159,7 @@ function CallWorkspaceContent() {
       if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load call.');
     });
     return () => { active = false; };
-  }, [callId]);
+  }, [callId, callGuide]);
 
   const currentStage = STAGES[selectedStage - 1]!;
   const currentDraft = drafts[selectedStage] ?? emptyDraft(call?.callback_at ?? null);
@@ -236,7 +238,7 @@ function CallWorkspaceContent() {
       try {
         const ownsCallback = stageNumber === 3 || stageNumber === 7;
         const callbackAt = ownsCallback ? (draft.callbackAt ? new Date(draft.callbackAt).toISOString() : null) : undefined;
-        const saved = await saveStage(callId, stageNumber, draft.notes, draft.structured_result, hasRecordedData ? 'completed' : 'in_progress', draft.questions, callbackAt);
+        const saved = await callGuide.saveStage(callId, stageNumber, draft.notes, draft.structured_result, hasRecordedData ? 'completed' : 'in_progress', draft.questions, callbackAt);
         setCall((previous) => previous ? { ...previous, summary: null, ...(callbackAt === undefined ? {} : { callback_at: callbackAt }), stageResults: [...previous.stageResults.filter((item) => item.stage_number !== stageNumber), saved].sort((a, b) => a.stage_number - b.stage_number) } : previous);
         if (callbackAt !== undefined && !closeCallbackTouched.current) {
           setCloseCallbackAt(toLocalDateTime(callbackAt));
@@ -260,7 +262,7 @@ function CallWorkspaceContent() {
       if (savePromises.current.get(saveKey) === operation) savePromises.current.delete(saveKey);
     });
     return operation;
-  }, [call, callId, drafts, selectedStage]);
+  }, [call, callId, drafts, selectedStage, callGuide]);
 
   const guardNavigation = useCallback(async () => {
     const dirtyStages = Object.entries(drafts).filter(([, draft]) => draft.dirty);
@@ -308,7 +310,7 @@ function CallWorkspaceContent() {
     setError(null);
     try {
       const callbackAt = closeCallbackTouched.current ? (closeCallbackAt ? new Date(closeCallbackAt).toISOString() : null) : undefined;
-      await closeCall(callId, closeOutcome, closeNotes, doNotCallConfirmed, callbackAt);
+      await callGuide.closeCall(callId, closeOutcome, closeNotes, doNotCallConfirmed, callbackAt);
       router.push(`/calls/${callId}/review`);
     } catch (closeError) {
       setError(closeError instanceof Error ? closeError.message : 'Unable to close call.');
@@ -320,7 +322,7 @@ function CallWorkspaceContent() {
     setSummaryLoading(true);
     setError(null);
     try {
-      const summary = await generateSummary(callId);
+      const summary = await callGuide.generateSummary(callId);
       setCall((previous) => previous ? { ...previous, summary: { ...summary, created_at: summary.created_at ?? new Date().toISOString() } } : previous);
     } catch (summaryError) {
       setError(summaryError instanceof Error ? summaryError.message : 'Unable to generate summary.');
@@ -336,7 +338,7 @@ function CallWorkspaceContent() {
     setQuestionRequestStage(selectedStage);
     setQuestionLoading(true); setQuestionError(null);
     try {
-      const result = await generateQuestions(callId, selectedStage, true, controller.signal);
+      const result = await callGuide.generateQuestions(callId, selectedStage, true);
       setQuestionResult(result);
       setQuestionResultStage(selectedStage);
     } catch (loadError) {
@@ -355,6 +357,7 @@ function CallWorkspaceContent() {
   }
 
   if (!call) return <main role={error ? 'alert' : 'status'} className="p-8 text-slate-700">{error ?? 'Loading call…'}</main>;
+  const summaryIsAiGenerated = isAiGeneratedSummary(call.summary);
 
   return (
     <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-7">
@@ -433,7 +436,7 @@ function CallWorkspaceContent() {
         </aside>
       </div>
 
-      {call.status === 'completed' ? <section className="cg-panel mt-5"><div className="cg-panel-header"><div><h2>Call summary</h2>{call.summary ? <span className="cg-tag">{call.summary.model_name === 'local-deterministic-summary' ? 'LOCAL FALLBACK · AI NOT GENERATED' : 'AI DRAFT · VERIFY AGAINST RECORD'}</span> : null}</div><button type="button" className="cg-quiet-button" onClick={() => void generateCallSummary()} disabled={summaryLoading || (Boolean(call.summary) && call.summary?.model_name !== 'local-deterministic-summary')}>{summaryLoading ? 'Generating with OpenRouter…' : call.summary?.model_name === 'local-deterministic-summary' ? 'Retry AI summary' : call.summary ? 'AI summary saved' : 'Generate AI summary'}</button></div>{call.summary ? <><p className="cg-muted px-4 pt-3">{call.summary.model_name === 'local-deterministic-summary' ? 'A local fallback is available. Retry summary generation when the provider is configured.' : 'AI-generated content is unverified. Check each claim against the recorded call.'}</p><p className="cg-summary-text">{call.summary.summary_text}</p></> : <p className="cg-muted p-4">Generate an optional summary from the saved call data.</p>}</section> : null}
+      {call.status === 'completed' ? <section className="cg-panel mt-5"><div className="cg-panel-header"><div><h2>Call summary</h2>{call.summary ? <span className="cg-tag">{summaryIsAiGenerated ? 'AI DRAFT · VERIFY AGAINST RECORD' : 'SUMMARY NEEDS AI GENERATION'}</span> : null}</div><button type="button" className="cg-quiet-button" onClick={() => void generateCallSummary()} disabled={summaryLoading || summaryIsAiGenerated}>{summaryLoading ? 'Generating with OpenRouter…' : summaryIsAiGenerated ? 'AI summary saved' : call.summary ? 'Retry AI summary' : 'Generate AI summary'}</button></div>{call.summary ? <><p className="cg-muted px-4 pt-3">{summaryIsAiGenerated ? 'AI-generated content is unverified. Check each claim against the recorded call.' : 'This saved summary has no confirmed AI provider metadata. Regenerate it to get an AI summary.'}</p><p className="cg-summary-text">{call.summary.summary_text}</p></> : <p className="cg-muted p-4">Generate an optional summary from the saved call data.</p>}</section> : null}
     </main>
   );
 }

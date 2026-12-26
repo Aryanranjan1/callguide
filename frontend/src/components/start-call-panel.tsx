@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createCall } from '@/lib/api';
+import { useCallGuide } from '@/lib/use-callguide';
 import { CobeGlobe } from '@/components/cobe-globe';
 
 const initialForm = { contact_name: '', contact_role: '', company_name: '', call_purpose: '', initial_context: '' };
@@ -10,6 +10,7 @@ const requiredFields = ['contact_name', 'contact_role', 'company_name', 'call_pu
 type RequiredField = typeof requiredFields[number];
 
 export function StartCallPanel() {
+  const { createCall } = useCallGuide();
   const router = useRouter();
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);

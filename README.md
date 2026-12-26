@@ -1,5 +1,7 @@
 # CallGuide
 
+> **Architecture status (2026-12-26):** The repository is being migrated to Next.js + Convex Auth v2 + Convex. The frontend now contains Convex auth and domain-function scaffolding, while the existing Express/PostgreSQL backend is retained for rollback. There is no configured Convex deployment or production database access in this workspace, so no production data has been imported and no Vercel cutover has been verified. See [the migration plan](docs/migration-plan.md) and [the verification report](docs/migration-verification-report.md).
+
 CallGuide is a browser-based calling assistant built to guide a sales representative through eight structured call stages, capture the prospect's real responses, and store a durable record of what happened. The app prioritizes clarity, data integrity, and a reliable post-call summary without inventing facts.
 
 ## Problem it solves
@@ -18,7 +20,16 @@ Commercial calls often involve multiple steps: confirming the right contact, exp
 - AI-assisted summary generated from saved call data
 - PostgreSQL persistence in production, with a JSON file fallback for local development
 
-## Architecture
+## Current target architecture
+
+```text
+Browser (Next.js) -> Convex functions (auth, validation, ownership, AI actions) -> Convex database
+                                        -> OpenRouter (server-side only)
+```
+
+The current Convex function code and schema are under `frontend/`. Sign-in uses Convex Auth username/password credentials without email delivery or OAuth. See [username/password setup](docs/username-password-auth.md). The legacy diagram and setup below describe the rollback system that remains in `backend/` and `database/`; they do not prove what is currently deployed on Render or Supabase.
+
+## Legacy architecture (rollback path)
 
 ```text
 Browser (Next.js) -> HTTP JSON API (Express + TypeScript) -> PostgreSQL (Supabase)
