@@ -1,252 +1,130 @@
 # CallGuide
 
-> **Architecture status (2026-12-26):** The repository is being migrated to Next.js + Convex Auth v2 + Convex. The frontend now contains Convex auth and domain-function scaffolding, while the existing Express/PostgreSQL backend is retained for rollback. There is no configured Convex deployment or production database access in this workspace, so no production data has been imported and no Vercel cutover has been verified. See [the migration plan](docs/migration-plan.md) and [the verification report](docs/migration-verification-report.md).
+CallGuide helps teams guide, record, and review sales conversations. A call is organized into eight stages, from opening and permission through needs, objections, next steps, and close.
 
-CallGuide is a browser-based calling assistant built to guide a sales representative through eight structured call stages, capture the prospect's real responses, and store a durable record of what happened. The app prioritizes clarity, data integrity, and a reliable post-call summary without inventing facts.
+## Current architecture
 
-## Problem it solves
-
-Commercial calls often involve multiple steps: confirming the right contact, explaining the purpose, asking for permission, understanding the business, capturing needs in the prospect's own words, handling objections, agreeing on next steps, and closing the conversation cleanly. Without structure, important information can be missed or misrecorded. CallGuide makes that workflow explicit and keeps notes in a persistent, reviewable record.
-
-## Core features
-
-- Call history for starting and viewing calls
-- Create a call with optional contact context
-- Eight guided call stages
-- Notes and structured response capture
-- Resume existing calls after refresh or return
-- Close a call with a final outcome
-- Completed-call review with saved notes
-- AI-assisted summary generated from saved call data
-- PostgreSQL persistence in production, with a JSON file fallback for local development
-
-## Current target architecture
+The active app is a Next.js frontend backed by Convex. The old Express/PostgreSQL implementation remains in `backend/` and `database/` as a legacy path; the frontend does not use it for normal operation.
 
 ```text
-Browser (Next.js) -> Convex functions (auth, validation, ownership, AI actions) -> Convex database
-                                        -> OpenRouter (server-side only)
+Browser → Next.js → Convex Auth and functions → Convex database
+                                          └── Convex actions → OpenRouter (optional AI)
 ```
 
-The current Convex function code and schema are under `frontend/`. Sign-in uses Convex Auth username/password credentials without email delivery or OAuth. See [username/password setup](docs/username-password-auth.md). The legacy diagram and setup below describe the rollback system that remains in `backend/` and `database/`; they do not prove what is currently deployed on Render or Supabase.
+Convex owns authentication, data validation, user ownership, call records, and AI actions. OpenRouter requests run server-side from Convex. The app does not need a separate Render backend to run locally.
 
-## Legacy architecture (rollback path)
+## Features
 
-```text
-Browser (Next.js) -> HTTP JSON API (Express + TypeScript) -> PostgreSQL (Supabase)
-                                         -> Summary generator (server-side only)
+- Email and password sign-up and sign-in through Convex Auth. The email is used as the account identifier; there is no OAuth or email delivery dependency.
+- Call history, search, analytics, and callback tracking.
+- An eight-stage call workflow with saved notes and question responses.
+- Call review and generated summaries based on saved call data.
+- Account profile settings.
+- A temporary profile-page demo seed button. Each click appends 250 sample calls and supporting demo records, and displays a batch ID for later identification. It does not overwrite existing records.
+
+## Local development
+
+Use Node.js and npm compatible with `frontend/package-lock.json`.
+
+1. Install the frontend dependencies:
+
+   ```bash
+   cd frontend
+   npm ci
+   ```
+
+2. Configure the Convex development deployment and frontend URL. From the repository root, run:
+
+   ```bash
+   npm run convex:dev
+   ```
+
+   Follow the Convex prompts if this is the first setup. The Convex CLI creates or updates `frontend/.env.local` with `NEXT_PUBLIC_CONVEX_URL`. Keep `.env.local` out of Git.
+
+3. In a second terminal, start Next.js from the repository root:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Open [http://localhost:3000](http://localhost:3000). Create an account at `/signup`, then sign in at `/signin`.
+
+`npm run dev` starts the frontend. `npm run convex:dev` syncs and watches Convex functions; keep it running while changing backend functions. If the functions are already synced, the frontend can run without starting another watcher.
+
+## Environment configuration
+
+### Frontend
+
+`frontend/.env.local` needs:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CONVEX_URL` | Yes | Public URL for the Convex deployment used by this frontend. The value is safe to expose to the browser; it is not an API secret. |
+| `MIGRATION_ADMIN_ACCESS_TOKEN` | Only for the guarded local migration route | A short-lived access token used by the migration importer. Keep it server-side and remove it after the import. |
+
+### Convex deployment
+
+Set these in the Convex dashboard under the deployment's environment variables. They do not belong in frontend `.env.local`:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | For AI generation | Secret OpenRouter credential. |
+| `OPENROUTER_MODEL` | For AI generation | Model identifier accepted by OpenRouter. |
+| `AI_PROVIDER` | No | Provider name; defaults to OpenRouter behavior. |
+| `OPENROUTER_SITE_URL` | No | Optional OpenRouter site attribution. |
+| `OPENROUTER_APP_NAME` | No | Optional OpenRouter application attribution. |
+| `AI_REQUEST_TIMEOUT_MS` | No | Provider request timeout; defaults to 20,000 ms. |
+| `MIGRATION_ADMIN_USERNAME` | Only for migration admin setup | Username allowed to bootstrap the migration administrator role. |
+
+AI settings are optional for account creation and ordinary call entry. Without valid OpenRouter settings, AI-generated questions and summaries may use their fallback behavior. Never put OpenRouter credentials in a `NEXT_PUBLIC_*` variable.
+
+## Commands
+
+Run these from the repository root:
+
+```bash
+npm run dev             # Start Next.js
+npm run build           # Build the frontend
+npm run start           # Start the last production build
+npm run lint            # Run ESLint
+npm run typecheck       # Run TypeScript checks
+npm run convex:dev      # Watch and sync development Convex functions
+npm run convex:deploy   # Deploy Convex functions to the selected deployment
+npm run convex:migrate  # Run the guarded legacy data migration tool
 ```
 
-## Tech stack
+`convex:deploy` and `convex:migrate` can affect remote deployments or data. Select the intended Convex deployment and review the migration safeguards before running them.
 
-- Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS
-- Backend: Node.js, Express, TypeScript
-- Database: PostgreSQL schema in database/schema.sql, with Supabase compatibility
-- Persistence: PostgreSQL through `pg`; local JSON fallback only when developing without `DATABASE_URL`
-- AI: server-side OpenRouter chat completions through backend `fetch`; deterministic local fallbacks remain available when configuration or generation fails
+## Main routes
 
-## Repository structure
+| Route | Purpose |
+| --- | --- |
+| `/` | Call history and call creation |
+| `/dashboard` | Dashboard and analytics |
+| `/calls/[id]` | Active call workflow |
+| `/calls/[id]/review` | Completed call review and summary |
+| `/signin` | Sign in |
+| `/signup` | Create an account |
+| `/profile` | Profile settings and temporary demo seed tool |
+
+## Repository layout
 
 ```text
-callguide/
-├── backend/
-│   ├── src/
-│   ├── .env.example
-│   ├── package.json
-│   └── tsconfig.json
-├── database/
-│   └── schema.sql
+.
+├── backend/                  # Legacy Express/PostgreSQL backend
+├── database/                 # Legacy PostgreSQL schema and migrations
+├── docs/                     # Architecture, migration, and data mapping notes
 ├── frontend/
-│   ├── src/
-│   ├── .env.example
-│   ├── package.json
-│   └── next.config.ts
-├── .gitignore
-├── README.md
-└── package-lock.json
+│   ├── convex/               # Convex schema, functions, and auth setup
+│   ├── src/app/              # Next.js routes
+│   ├── src/components/       # Shared UI and auth forms
+│   └── .env.example          # Frontend environment template
+├── ARCHITECTURE_REPORT.md
+└── README.md
 ```
 
-## Local setup
+## Data and deployment notes
 
-1. Install dependencies:
+Convex development functions have been synced from this workspace. This does not mean legacy PostgreSQL data has been imported into production or that a production frontend cutover is complete. Review [the migration plan](docs/migration-plan.md) and [migration verification report](docs/migration-verification-report.md) before migrating or switching production traffic.
 
-```bash
-cd backend && npm install
-cd ../frontend && npm install
-```
-
-2. Create local environment files from the examples. The backend uses a local JSON file when `DATABASE_URL` is empty; the file is stored at `backend/data/calls.json` and ignored by Git.
-
-```bash
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-```
-
-3. Edit `backend/.env` and manually enter your Supabase PostgreSQL connection string, OpenRouter API key, and OpenRouter model identifier. The frontend URL is `http://localhost:3000`; the backend URL is `http://localhost:4000`.
-
-4. To use Supabase while developing locally, create a Supabase project, apply `database/schema.sql` in its SQL Editor, and place that project's PostgreSQL connection string in `backend/.env` as `DATABASE_URL`. Remote connections verify the server certificate; configure `DATABASE_SSL_CA` with the provider's root CA when needed. If `DATABASE_URL` is empty while developing, the backend uses local JSON persistence. Production requires `DATABASE_URL` and never falls back to JSON.
-
-5. Start the backend:
-
-```bash
-cd backend
-npm run dev
-```
-
-6. Start the frontend in a second terminal:
-
-```bash
-cd frontend
-npm run dev
-```
-
-7. Open http://localhost:3000 and check the API at http://localhost:4000/health.
-
-## Backend commands
-
-```bash
-cd backend
-npm install
-npm run dev
-npm run build
-npm start
-```
-
-## Frontend commands
-
-```bash
-cd frontend
-npm install
-npm run dev
-npm run build
-npm run start
-```
-
-## Database schema
-
-The fresh-install schema is defined in [database/schema.sql](database/schema.sql). It includes the `calls`, `call_stage_results`, `call_stage_questions`, and `call_summaries` tables with the constraints, indexes, and relationships used by the backend queries. Existing installations should apply `database/migrations/20261030_call_workflow_fields.sql`, which adds callback and question records and preserves historical outcome values without deleting calls. PostgreSQL writes use parameterized statements; stage and question saves update the call timestamp and upsert the stage result in one transaction. The previous `backend/data/calls.json`, if present, is left untouched and is not imported automatically; migrate any records you need before switching production to PostgreSQL.
-
-To apply it in Supabase, create a new SQL query in the Supabase SQL editor and paste the contents of the file.
-
-## Environment variables
-
-Put private variables in `backend/.env` for local development or in the backend host's environment settings in production. Put only the public API URL in `frontend/.env.local` or the frontend host's build environment. Next.js embeds `NEXT_PUBLIC_*` variables into browser JavaScript at build time; never put credentials there.
-
-| Variable | Owner | Required | Purpose |
-|---|---|---:|---|
-| `PORT` | Backend | No (defaults to `4000`; Render supplies it) | HTTP port. |
-| `NODE_ENV` | Backend | No | Set to `production` on Render; production requires PostgreSQL. |
-| `FRONTEND_ORIGIN` | Backend | Production | Exact browser origin allowed by CORS, such as `https://app.example.com`. Local default is `http://localhost:3000`. |
-| `DATABASE_URL` | Backend | Production; optional locally | PostgreSQL connection string. Without it in development, the backend uses the local JSON file. SSL is always enabled for PostgreSQL. |
-| `DATABASE_SSL_CA` | Backend | No | Optional provider root CA certificate (PEM). Remote PostgreSQL connections verify certificates by default; non-production localhost may use plaintext when no CA is configured. |
-| `AI_PROVIDER` | Backend | No | Active provider; use `openrouter`. |
-| `OPENROUTER_API_KEY` | Backend | For AI generation | OpenRouter API key. Keep it in backend environment settings only. |
-| `OPENROUTER_MODEL` | Backend | For AI generation | Model identifier accepted by OpenRouter. It is required and has no application default. |
-| `OPENROUTER_SITE_URL` | Backend | No | Optional site attribution sent as `HTTP-Referer`. |
-| `OPENROUTER_APP_NAME` | Backend | No | Optional app attribution sent as `X-OpenRouter-Title`. |
-| `AI_REQUEST_TIMEOUT_MS` | Backend | No | Provider request timeout in milliseconds; defaults to `20000`. |
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend | Production | Browser-visible base URL for the Express API, for example `https://callguide-api.onrender.com`. Local default is `http://localhost:4000`. Set it at frontend build time. |
-
-No Supabase service-role key is used: the Express backend connects directly to PostgreSQL using `DATABASE_URL`. Never set `DATABASE_URL` or `OPENROUTER_API_KEY` in the frontend environment.
-
-### Backend local example (`backend/.env.example`)
-
-```text
-PORT=4000
-NODE_ENV=development
-FRONTEND_ORIGIN=http://localhost:3000
-DATABASE_URL=
-DATABASE_SSL_CA=
-AI_PROVIDER=openrouter
-OPENROUTER_API_KEY=
-OPENROUTER_MODEL=
-OPENROUTER_SITE_URL=
-OPENROUTER_APP_NAME=CallGuide
-AI_REQUEST_TIMEOUT_MS=20000
-```
-
-### Frontend local example (`frontend/.env.example`)
-
-```text
-NEXT_PUBLIC_API_BASE_URL=http://localhost:4000
-```
-
-## API contract
-
-### Public demo data notice
-
-CallGuide is a public, no-login assignment application. Anyone who can reach the API can read and modify call records. CORS only controls which browser origins may read responses; it is not authentication or authorization. Use fictional demonstration data only. Do not enter real personal information, confidential business information, or other sensitive data. The History API uses cursor pagination (100 records by default, 200 maximum per request); the browser loads 50 at a time. This is not an access control.
-
-### Health
-
-- `GET /health`
-
-### Calls
-
-- `POST /calls`
-- `GET /calls`
-- `GET /calls/callbacks`
-- `GET /calls/:id`
-- `POST /calls/:id/stages`
-- `POST /calls/:id/close`
-- `POST /calls/:id/summary`
-
-Each response uses the same envelope pattern:
-
-```json
-{
-  "data": {},
-  "error": null
-}
-```
-
-`GET /calls` accepts `limit`, `cursor`, `q`, `status`, `outcome`, `started_after`, `started_before`, and `sort`. Search and filters are applied on the server before pagination. The `data` array remains unchanged; `X-Next-Cursor`, `X-Has-More`, `X-Page-Count`, and `X-Total-Count` response headers describe the page. Cursors are tied to their filters and a first-page snapshot, so new calls do not shift later pages. The matching total is counted across the full snapshot; status metrics in the UI are explicitly labeled as counts for loaded pages. Callback reminders use a separate query across all records and show the next four scheduled callbacks.
-
-## AI summary feature
-
-The backend sends summary and live suggested-question requests to OpenRouter at `https://openrouter.ai/api/v1/chat/completions` using standard `fetch`. The provider, API key, and model are configured with `AI_PROVIDER`, `OPENROUTER_API_KEY`, and `OPENROUTER_MODEL`; no model is hardcoded. Requests use the configurable `AI_REQUEST_TIMEOUT_MS` timeout (20 seconds by default). Optional `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` values add the `HTTP-Referer` and `X-OpenRouter-Title` attribution headers. A normalized summary projection builds both the unchanged prompt input and a versioned source hash; internal row IDs and update timestamps are excluded. Changes to actual prompt inputs, prompt version, or output-contract version invalidate the cache. The stored model name participates in summary cache checks, and question cache identity includes the configured model. In-process requests share matching snapshots, while PostgreSQL advisory locks and the unique source-hash index coordinate generation and rows across instances. Advisory locks hold a database connection during the provider request.
-
-The limit is five uncached summaries and eight live-question generations per resolved client IP per minute per backend process. No automatic provider retry loops are used. Closing a call saves a deterministic fallback; an explicit request retries OpenRouter when configuration is available and upgrades the fallback only after successful bounded output. Failed requests retain an existing valid summary or fallback. Suggested questions appear from deterministic context immediately and are replaced only after valid strict-schema output. The UI marks AI text unverified. Backend checks enforce non-empty text and a 6,000-character maximum for summaries, not semantic factuality; verify AI claims against the saved record. Summaries never update outcomes, callbacks, do-not-call status, or stage data. The API key stays in the backend. Create an API key in your OpenRouter account settings.
-
-## Testing checklist
-
-- Create a call from the dashboard
-- Move through all eight stages
-- Save notes and reopen a call
-- Close the call with an outcome
-- Open the completed call review page
-- Generate a summary
-- Confirm the API health endpoint succeeds
-
-## Deployment notes
-
-#### Supabase and Render setup
-
-1. Create a Supabase project and apply `database/schema.sql` in its SQL Editor (or run it with a trusted PostgreSQL client). For an existing CallGuide database, apply `database/migrations/20261030_call_workflow_fields.sql`, `database/migrations/20261031_summary_source_hash.sql`, and then `database/migrations/20261101_history_cursor_indexes.sql`.
-2. Copy the project's PostgreSQL connection string. Use the direct endpoint when Render can reach it; use Supavisor session mode if the direct endpoint is unreachable over IPv6. Remote PostgreSQL connections verify TLS certificates. Set `DATABASE_SSL_CA` to the PEM root CA from Supabase Database Settings when required. Only non-production localhost connections without a configured CA may use plaintext. Do not use the browser-facing Supabase anon key.
-3. Create a Render Web Service for the `backend` directory. Use `npm ci --include=dev && npm run build` as the build command so the committed lockfile is used and TypeScript plus its declaration packages are installed even when `NODE_ENV=production`. Use `npm start` as the start command.
-4. Configure `NODE_ENV=production`, `DATABASE_URL`, `FRONTEND_ORIGIN`, `AI_PROVIDER=openrouter`, `OPENROUTER_API_KEY`, and `OPENROUTER_MODEL` in Render. Add `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME`, and `AI_REQUEST_TIMEOUT_MS` only when needed. Set `DATABASE_SSL_CA` when the provider requires a custom CA. Render supplies `PORT`. Production trusts one reverse-proxy hop for Express client-IP resolution; local and test modes do not trust forwarded headers. Verify this hop count if changing hosting topology.
-5. Deploy the frontend separately and set `NEXT_PUBLIC_API_BASE_URL` to the Render service URL before building it. Set the backend's `FRONTEND_ORIGIN` to the deployed frontend origin and redeploy the backend.
-6. Check `GET /health`, then exercise call creation, stage saves, closure, and summary generation. Health reports the active persistence mode but does not replace a workflow check.
-
-No remote database, service, or deployment has been configured by these local changes.
-
-## Known limitations
-
-- No authentication or multi-user permission model yet
-- Local JSON persistence is not shared across backend instances and is only intended for development; use PostgreSQL in production
-- AI summaries depend on provider availability unless the local fallback is used
-- Telephony, transcription, and CRM integrations remain out of scope for the MVP
-
-## Demo workflow
-
-1. Open call history
-2. Start a new call
-3. Complete the eight stages
-4. Save notes while navigating
-5. Reopen the call after refresh
-6. Close the call and record a final outcome
-7. Generate and review the summary
-
-## Assessment demo
-
-The app is designed to demonstrate a complete call flow from creation through final review and summary generation, with durable saved records and a clear review page. The repository is public-facing and ready for deployment documentation and video submission.
+Use fictional data in development and demo environments. The temporary seed button appends data to the signed-in user's Convex account; repeated clicks create additional batches. Its batch ID is shown on the profile page so seeded records can be identified for cleanup.
