@@ -50,9 +50,8 @@ export const loggedInUser = query({
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
     const user = await ctx.db.get(userId);
-    if (!user) return null;
     const username = await ctx.runQuery(components.authUsername.public.getUsername, { userId });
-    return { ...user, username };
+    return user ? { ...user, username } : { _id: userId, role: 'user' as const, displayName: '', email: '', emailVerified: false, avatarUrl: '', username };
   },
 });
 

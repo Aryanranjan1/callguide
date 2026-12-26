@@ -8,8 +8,12 @@ export async function requireUser(ctx: AuthContext) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new Error('Authentication required.');
   const user = await ctx.db.get(userId);
-  if (!user) throw new Error('User account was not found.');
-  return user;
+  // The signed Convex Auth session is the authorization boundary. Keep normal
+  // user-owned operations available if an older/orphaned session has no
+  // profile row; default it to a non-admin account. Ownership still uses this
+  // authenticated user ID, and privileged operations still require a profile
+  // row with an explicit admin role.
+  return user ?? { _id: userId, role: 'user' as const };
 }
 
 export async function requireOwnedCall(ctx: AuthContext, callId: Id<'calls'>) {
