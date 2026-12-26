@@ -6,9 +6,6 @@ import { api } from '../../../../../convex/_generated/api';
 import type { Doc } from '../../../../../convex/_generated/dataModel';
 import { convexAuthNextjsAccessToken } from '@/lib/convexAuth';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 function timestamp(value: unknown, field: string, nullable = false): number | null {
   if ((value === null || value === undefined) && nullable) return null;
   const number = new Date(value as string | number | Date).getTime();
